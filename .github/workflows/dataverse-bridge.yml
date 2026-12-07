@@ -1,0 +1,391 @@
+# Dataverse Bridge - the shared steps.
+#
+# A project repository runs these steps when it publishes a release, through a short file of its
+# own (README.md shows that file). The steps:
+#
+#   1. read the dataset's DOI from "Dataverse Packages/dataverse.json" in the release
+#   2. read the dataset's title from LibraData
+#   3. zip "Installation Package" as Fabrication_<Title>_<Version>.zip and "Instruction" as
+#      Instruction_<Title>_<Version>.zip, from the files as they were when the release was
+#      published; an empty folder is skipped
+#   4. wrap each zip in a second zip, because LibraData unpacks one layer of every uploaded zip,
+#      and send it: it replaces the dataset's existing Fabrication / Instruction file, or is added
+#      if there is none
+#   5. publish the dataset as a new major version
+#   6. save the zips in "Dataverse Packages" on the default branch and move the zips they replace
+#      into "Dataverse Packages/Archive"
+#   7. attach the zips to the release page
+#
+# A second run of the same release changes nothing that is already done: the zips are built
+# byte-for-byte the same, files LibraData already holds are not sent again, and an unchanged
+# folder makes no new commit.
+
+name: Dataverse Bridge (shared steps)
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        description: Address of the Dataverse installation.
+        required: false
+        type: string
+        default: https://dataverse.lib.virginia.edu
+    secrets:
+      LIBRADATA_TOKEN:
+        description: API token of a LibraData account that may edit the dataset.
+        required: true
+
+jobs:
+  bridge:
+    # Pre-releases are not stable versions, so they never reach LibraData.
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: dataverse-bridge-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release as published
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          path: release
+          persist-credentials: false
+
+      - name: Check out the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: branch
+
+      - name: Build the zips, send them to LibraData, publish, and save them
+        id: bridge
+        env:
+          DV_SERVER: ${{ inputs.server }}
+          DV_TOKEN: ${{ secrets.LIBRADATA_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_DIR: release
+          BRANCH_DIR: branch
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
+          import urllib.error, urllib.parse, urllib.request
+          from pathlib import Path
+
+          SERVER = os.environ["DV_SERVER"].rstrip("/")
+          TOKEN = os.environ.get("DV_TOKEN", "").strip()
+          TAG = os.environ["TAG"]
+          DEFAULT_BRANCH = os.environ["DEFAULT_BRANCH"]
+          RELEASE = Path(os.environ["RELEASE_DIR"])
+          BRANCH = Path(os.environ["BRANCH_DIR"])
+          OUT = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "dataverse-bridge"
+
+          PACKAGES = "Dataverse Packages"
+          ARCHIVE = "Archive"
+          # (file name prefix, folder it is built from, how the cadlibrary.org site recognises it)
+          PARTS = [("Fabrication_", "Installation Package", "fabrication"),
+                   ("Instruction_", "Instruction", "instruction")]
+          GITHUB_FILE_LIMIT = 100 * 1024 * 1024   # GitHub refuses files larger than 100 MiB
+          FIXED_TIME = (1980, 1, 1, 0, 0, 0)       # same bytes on every run of the same release
+          LOCK_WAIT_MINUTES = 10
+
+          report = []
+
+          def say(message):
+              print(message, flush=True)
+              report.append("- " + message)
+
+          def warn(message):
+              print("::warning::" + message, flush=True)
+              report.append("- **Warning:** " + message)
+
+          def write_report(outcome):
+              path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if path:
+                  with open(path, "a", encoding="utf-8") as f:
+                      f.write("## Dataverse Bridge: " + outcome + "\n\n" + "\n".join(report) + "\n")
+
+          def stop(message):
+              print("::error::" + message, flush=True)
+              report.append("- **Stopped:** " + message)
+              write_report("stopped")
+              sys.exit(1)
+
+          def safe_name(text):
+              # Letters, digits, '.', '-' and '_' stay; every other run of characters becomes one '_'.
+              name = re.sub(r"[^\w.\-]+", "_", text.strip())
+              return re.sub(r"_+", "_", name).strip("._-")
+
+          def api(method, path, body=None, content_type=None, accept=(200,)):
+              request = urllib.request.Request(SERVER + path, data=body, method=method)
+              request.add_header("X-Dataverse-key", TOKEN)
+              if content_type:
+                  request.add_header("Content-Type", content_type)
+              try:
+                  with urllib.request.urlopen(request, timeout=600) as response:
+                      status, raw = response.status, response.read()
+              except urllib.error.HTTPError as e:
+                  status, raw = e.code, e.read()
+              except urllib.error.URLError as e:
+                  stop("Could not reach %s: %s" % (SERVER, e.reason))
+              try:
+                  payload = json.loads(raw or b"{}")
+              except ValueError:
+                  payload = {"message": raw[:300].decode("utf-8", "replace")}
+              if status not in accept:
+                  where = path.split("?")[0]
+                  stop("LibraData answered %s to %s %s: %s" % (status, method, where, payload.get("message", payload)))
+              return status, payload
+
+          def multipart(fields, file_path):
+              boundary = uuid.uuid4().hex
+              chunks = []
+              for key, value in fields.items():
+                  chunks.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'
+                                 % (boundary, key, value)).encode("utf-8"))
+              chunks.append(('--%s\r\nContent-Disposition: form-data; name="file"; filename="%s"\r\n'
+                             'Content-Type: application/zip\r\n\r\n' % (boundary, file_path.name)).encode("utf-8"))
+              chunks.append(file_path.read_bytes())
+              chunks.append(("\r\n--%s--\r\n" % boundary).encode("utf-8"))
+              return b"".join(chunks), "multipart/form-data; boundary=" + boundary
+
+          def file_digest(path, kind):
+              algorithm = {"md5": "md5", "sha1": "sha1", "sha256": "sha256", "sha512": "sha512"}.get(
+                  (kind or "").lower().replace("-", ""))
+              if not algorithm:
+                  return None
+              return hashlib.new(algorithm, path.read_bytes()).hexdigest()
+
+          def stored_checksum(data_file):
+              checksum = data_file.get("checksum") or {}
+              if checksum.get("type") and checksum.get("value"):
+                  return checksum["type"], checksum["value"].lower()
+              if data_file.get("md5"):
+                  return "MD5", data_file["md5"].lower()
+              return None, None
+
+          def same_bytes(path, data_file):
+              kind, value = stored_checksum(data_file)
+              return value is not None and file_digest(path, kind) == value
+
+          def wait_for_locks(dataset_id):
+              deadline = time.time() + LOCK_WAIT_MINUTES * 60
+              while True:
+                  _, payload = api("GET", "/api/datasets/%s/locks" % dataset_id)
+                  locks = payload.get("data") or []
+                  if not locks:
+                      return
+                  if time.time() > deadline:
+                      kinds = ", ".join(lock.get("lockType", "?") for lock in locks)
+                      stop("LibraData kept the dataset locked (%s) for %d minutes." % (kinds, LOCK_WAIT_MINUTES))
+                  time.sleep(5)
+
+          def visible_files(folder):
+              # Hidden files (names starting with '.', such as .gitkeep or .DS_Store) are left out.
+              if not folder.is_dir():
+                  return []
+              found = []
+              for path in sorted(folder.rglob("*")):
+                  relative = path.relative_to(folder)
+                  if path.is_file() and not any(part.startswith(".") for part in relative.parts):
+                      found.append(relative)
+              return found
+
+          def build_zip(source, files, target):
+              # Every file goes inside one folder named like the zip, as the cadlibrary.org
+              # submission form does. Fixed dates and permissions give identical bytes each run.
+              top = target.stem
+              folders = set()
+              for relative in files:
+                  for parent in list(relative.parents)[:-1]:
+                      folders.add(parent)
+              with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+                  entry = zipfile.ZipInfo(top + "/", FIXED_TIME)
+                  entry.external_attr = (0o40755 << 16) | 0x10
+                  archive.writestr(entry, b"")
+                  for folder in sorted(folders):
+                      entry = zipfile.ZipInfo("%s/%s/" % (top, folder.as_posix()), FIXED_TIME)
+                      entry.external_attr = (0o40755 << 16) | 0x10
+                      archive.writestr(entry, b"")
+                  for relative in files:
+                      entry = zipfile.ZipInfo("%s/%s" % (top, relative.as_posix()), FIXED_TIME)
+                      entry.external_attr = 0o100644 << 16
+                      entry.compress_type = zipfile.ZIP_DEFLATED
+                      archive.writestr(entry, (source / relative).read_bytes())
+
+          def double_zip(inner, target):
+              # LibraData unpacks one layer of an uploaded zip, so the outer layer carries the
+              # real zip through. The outer zip has the same name, so that a server that does not
+              # unpack still shows the right file name.
+              with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as archive:
+                  entry = zipfile.ZipInfo(inner.name, FIXED_TIME)
+                  entry.external_attr = 0o100644 << 16
+                  archive.writestr(entry, inner.read_bytes())
+
+          def git(*args, check=True):
+              result = subprocess.run(["git", "-C", str(BRANCH)] + list(args), text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              if check and result.returncode != 0:
+                  stop("git %s failed:\n%s" % (" ".join(args), result.stdout))
+              return result
+
+          # ---- 1. The dataset's DOI, from the release ------------------------------------------
+          config = RELEASE / PACKAGES / "dataverse.json"
+          if not config.is_file():
+              stop('The release has no "%s/dataverse.json". Add it as the Dataverse Bridge guide '
+                   'describes, then publish a new release.' % PACKAGES)
+          try:
+              doi = str(json.loads(config.read_text(encoding="utf-8"))["doi"]).strip()
+          except (ValueError, KeyError, TypeError):
+              stop('"%s/dataverse.json" must contain {"doi": "doi:10.18130/..."}.' % PACKAGES)
+          doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", doi, flags=re.IGNORECASE)
+          if not doi.startswith("10."):
+              stop('"%s/dataverse.json" holds "%s", which is not a DOI.' % (PACKAGES, doi))
+          doi = "doi:" + doi
+          by_doi = "?persistentId=" + urllib.parse.quote(doi, safe=":/")
+
+          # ---- 2. The version number, from the release's tag -----------------------------------
+          version = safe_name(re.sub(r"^[vV](?=\d)", "", TAG))
+          if not version:
+              stop('The release tag "%s" holds no usable version number.' % TAG)
+
+          # ---- 3. The dataset's title and current files, from LibraData ------------------------
+          if not TOKEN:
+              stop("The project repository has no LIBRADATA_TOKEN secret, or did not pass it on.")
+          _, payload = api("GET", "/api/datasets/:persistentId/" + by_doi)
+          dataset = payload["data"]
+          dataset_id = dataset["id"]
+          latest = dataset["latestVersion"]
+          ever_published = bool(dataset.get("publicationDate"))
+          if ever_published and latest.get("versionState") == "DRAFT":
+              stop("LibraData already holds an unpublished draft of %s. Publishing now would also "
+                   "publish whatever that draft contains. In LibraData, publish or delete the draft, "
+                   "then re-run this workflow." % doi)
+          fields = latest.get("metadataBlocks", {}).get("citation", {}).get("fields", [])
+          title = next((f.get("value") for f in fields if f.get("typeName") == "title"), None)
+          if not isinstance(title, str) or not safe_name(title):
+              stop("Could not read a title from the LibraData dataset %s." % doi)
+          title = safe_name(title)
+          say("Dataset %s, title used in file names: `%s`, version: `%s`" % (doi, title, version))
+
+          # ---- 4. Build the zips from the release as published ---------------------------------
+          if OUT.exists():
+              shutil.rmtree(OUT)
+          (OUT / "packages").mkdir(parents=True)
+          (OUT / "upload").mkdir(parents=True)
+          built = []
+          for prefix, folder, site_word in PARTS:
+              files = visible_files(RELEASE / folder)
+              if not files:
+                  say('"%s" is empty in this release, so no %s zip was made.' % (folder, prefix))
+                  continue
+              inner = OUT / "packages" / ("%s%s_%s.zip" % (prefix, title, version))
+              build_zip(RELEASE / folder, files, inner)
+              outer = OUT / "upload" / inner.name
+              double_zip(inner, outer)
+              for path in (inner, outer):
+                  if path.stat().st_size > GITHUB_FILE_LIMIT:
+                      stop("%s is %.1f MiB. GitHub refuses files larger than 100 MiB."
+                           % (inner.name, path.stat().st_size / 1048576))
+              say("Built `%s` from \"%s\" (%d file%s)." % (inner.name, folder, len(files), "" if len(files) == 1 else "s"))
+              built.append((prefix, site_word, inner, outer))
+          if not built:
+              stop('"Installation Package" and "Instruction" are both empty in this release; there is nothing to send.')
+
+          # ---- 5. Send each zip to LibraData ---------------------------------------------------
+          current = latest.get("files") or []
+          sent = 0
+          for prefix, site_word, inner, outer in built:
+              matches = [f for f in current if (f.get("label") or "").lower().startswith(site_word)]
+              if len(matches) > 1:
+                  stop("The dataset holds %d files whose names start with %s (%s). The cadlibrary.org site "
+                       "shows only one, so remove the extra files in LibraData, then re-run this workflow."
+                       % (len(matches), prefix, ", ".join(f.get("label", "?") for f in matches)))
+              existing = matches[0] if matches else None
+              if existing and same_bytes(inner, existing["dataFile"]):
+                  say("LibraData already holds `%s` with identical contents; not sent again." % existing["label"])
+                  continue
+              wait_for_locks(dataset_id)
+              description = "Sent by Dataverse Bridge from release %s." % TAG
+              if existing and ever_published:
+                  body, kind = multipart({"jsonData": json.dumps({"description": description, "forceReplace": True})}, outer)
+                  _, result = api("POST", "/api/files/%s/replace" % existing["dataFile"]["id"], body, kind)
+                  action = "Replaced `%s` with" % existing["label"]
+              elif existing:
+                  stop("The dataset has never been published and already holds `%s`. LibraData cannot "
+                       "replace a file in a dataset that was never published. Delete that file in "
+                       "LibraData, then re-run this workflow." % existing["label"])
+              else:
+                  body, kind = multipart({"jsonData": json.dumps({"description": description})}, outer)
+                  _, result = api("POST", "/api/datasets/:persistentId/add" + by_doi, body, kind)
+                  action = "Added"
+              stored = (result.get("data", {}).get("files") or [{}])[0]
+              stored_name = stored.get("label") or stored.get("dataFile", {}).get("filename")
+              say("%s `%s` on LibraData." % (action, stored_name))
+              data_file = stored.get("dataFile", {})
+              if stored_checksum(data_file)[1] is not None and not same_bytes(inner, data_file):
+                  if same_bytes(outer, data_file):
+                      warn("LibraData stored `%s` without unpacking the outer zip, so the download holds "
+                           "a zip inside a zip. Ask the LibraData team whether zip unpacking is turned off."
+                           % stored_name)
+                  else:
+                      warn("The file LibraData stored does not match `%s`." % inner.name)
+              sent += 1
+
+          # ---- 6. Publish a new major version --------------------------------------------------
+          if sent:
+              wait_for_locks(dataset_id)
+              status, _ = api("POST", "/api/datasets/:persistentId/actions/:publish" + by_doi + "&type=major",
+                              accept=(200, 202))
+              if status == 202:
+                  say("LibraData accepted the publication and is finishing it.")
+                  wait_for_locks(dataset_id)
+              _, payload = api("GET", "/api/datasets/:persistentId/" + by_doi)
+              now = payload["data"]["latestVersion"]
+              say("Published LibraData version %s.%s." % (now.get("versionNumber"), now.get("versionMinorNumber")))
+          else:
+              say("Nothing new was sent, so no new LibraData version was published.")
+
+          # ---- 7. Save the zips on the default branch; move replaced zips to Archive -----------
+          packages = BRANCH / PACKAGES
+          archive = packages / ARCHIVE
+          archive.mkdir(parents=True, exist_ok=True)
+          for prefix, site_word, inner, outer in built:
+              for old in sorted(packages.glob(prefix + "*.zip")):
+                  if old.name != inner.name:
+                      if (archive / old.name).exists():
+                          git("rm", "-q", "--", str((archive / old.name).relative_to(BRANCH)))
+                      git("mv", "--", str(old.relative_to(BRANCH)), str((archive / old.name).relative_to(BRANCH)))
+                      say("Moved `%s` to \"%s/%s\"." % (old.name, PACKAGES, ARCHIVE))
+              shutil.copyfile(inner, packages / inner.name)
+          git("add", "--", PACKAGES)
+          if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+              say('"%s" on %s already holds these zips; no commit needed.' % (PACKAGES, DEFAULT_BRANCH))
+          else:
+              git("config", "user.name", "github-actions[bot]")
+              git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+              git("commit", "-q", "-m", "Dataverse Bridge: packages for release %s" % TAG)
+              for attempt in range(1, 5):
+                  # Another workflow may have saved to the branch during this run: build on its newest copy.
+                  git("pull", "-q", "--rebase", "origin", DEFAULT_BRANCH)
+                  if git("push", "-q", "origin", "HEAD:" + DEFAULT_BRANCH, check=False).returncode == 0:
+                      break
+                  if attempt == 4:
+                      stop("Could not save the zips to %s after 4 attempts." % DEFAULT_BRANCH)
+                  time.sleep(5 * attempt)
+              say('Saved the zips in "%s" on %s.' % (PACKAGES, DEFAULT_BRANCH))
+
+          with open(os.environ.get("GITHUB_OUTPUT", os.devnull), "a", encoding="utf-8") as f:
+              f.write("packages=%s\n" % (OUT / "packages"))
+          write_report("done")
+          PY
+
+      - name: Attach the zips to the release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          PACKAGES_DIR: ${{ steps.bridge.outputs.packages }}
+        run: gh release upload "$TAG" "$PACKAGES_DIR"/*.zip --clobber --repo "$GITHUB_REPOSITORY"
