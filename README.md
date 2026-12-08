@@ -53,7 +53,8 @@ Dataverse Packages/
 
 ## What happens when you publish a release
 
-1. GitHub starts the project's short file, which starts Dataverse Bridge.
+1. GitHub starts the project's short file, which starts Dataverse Bridge. Changing a pre-release into a
+   release has the same effect.
 2. Dataverse Bridge reads the DOI from `Dataverse Packages/dataverse.json`.
 3. It reads the dataset's title from LibraData.
 4. It zips `Installation Package` into `Fabrication_<Title>_<Version>.zip` and `Instruction Package` into
@@ -97,7 +98,7 @@ Dataverse Packages/
 
    on:
      release:
-       types: [published]
+       types: [released]
 
    permissions:
      contents: write
@@ -110,6 +111,8 @@ Dataverse Packages/
          LIBRADATA_TOKEN: ${{ secrets.LIBRADATA_TOKEN }}
    ```
 
+   `types: [released]` starts Dataverse Bridge when you publish a release, and when you change a
+   pre-release into a release. Publishing a pre-release does not start it.
    `permissions: contents: write` lets Dataverse Bridge save the zips and attach them to the release.
    `@main` means every project uses the newest copy of Dataverse Bridge.
 
@@ -195,6 +198,7 @@ sign-in, GitHub answers "not found" for a private repository's releases and file
 | It stops if the dataset has never been published. | A dataset's first deposit is made by hand. |
 | It stops if a zip is larger than 100 MiB (about 105 MB). | GitHub refuses files larger than that. |
 | It ignores pre-releases. | Only stable versions belong in LibraData. |
+| It runs when a pre-release is changed into a release. | GitHub then treats that release as the latest, so updaters install it. LibraData must hold the same version. |
 | It saves its commit with GitHub's built-in key. | GitHub starts no other workflow because of that commit, so a project's own build does not run again. |
 | Before saving, it downloads the newest default branch and places its commit on top. | Another workflow may save to the branch while Dataverse Bridge runs. |
 | A second run of the same release changes only what is still missing. | It builds identical zips, sends nothing LibraData already holds, makes no empty commit, and uploads nothing the release page already holds. |
