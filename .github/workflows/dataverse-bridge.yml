@@ -6,7 +6,7 @@
 #   1. read the dataset's DOI from "Dataverse Packages/dataverse.json" in the release
 #   2. read the dataset's title from LibraData; stop if the dataset was never published, because
 #      a dataset's first deposit is made by hand
-#   3. zip "Installation Package" as Fabrication_<Title>_<Version>.zip and "Instruction" as
+#   3. zip "Installation Package" as Fabrication_<Title>_<Version>.zip and "Instruction Package" as
 #      Instruction_<Title>_<Version>.zip, from the files as they were when the release was
 #      published; an empty folder is skipped
 #   4. wrap each zip in a second zip, because LibraData unpacks one layer of every uploaded zip,
@@ -88,7 +88,7 @@ jobs:
           ARCHIVE = "Archive"
           # (file name prefix, folder it is built from, how the cadlibrary.org site recognises it)
           PARTS = [("Fabrication_", "Installation Package", "fabrication"),
-                   ("Instruction_", "Instruction", "instruction")]
+                   ("Instruction_", "Instruction Package", "instruction")]
           GITHUB_FILE_LIMIT = 100 * 1024 * 1024   # GitHub refuses files larger than 100 MiB
           FIXED_TIME = (1980, 1, 1, 0, 0, 0)       # same bytes on every run of the same release
           LOCK_WAIT_MINUTES = 10
@@ -297,7 +297,7 @@ jobs:
               say("Built `%s` from \"%s\" (%d file%s)." % (inner.name, folder, len(files), "" if len(files) == 1 else "s"))
               built.append((prefix, site_word, inner, outer))
           if not built:
-              stop('"Installation Package" and "Instruction" are both empty in this release; there is nothing to send.')
+              stop('"Installation Package" and "Instruction Package" are both empty in this release; there is nothing to send.')
 
           # ---- 5. Send each zip to LibraData ---------------------------------------------------
           current = latest.get("files") or []

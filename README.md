@@ -34,7 +34,7 @@ project at its next release.
 
 ```
 Installation Package/      installers (Windows, Mac, Chromebook, ...) and text files on how to use them
-Instruction/               teaching material, added by hand
+Instruction Package/       teaching material, added by hand
 Dataverse Packages/
     dataverse.json         the LibraData dataset's DOI
     Fabrication_<Title>_<Version>.zip   newest zips, saved by Dataverse Bridge
@@ -45,7 +45,7 @@ Dataverse Packages/
 
 * `Installation Package` holds only installer files and text files explaining how to use them.
   When the project's own build makes new installers, the build saves them here.
-* `Instruction` holds teaching material. People add it by hand.
+* `Instruction Package` holds teaching material. People add it by hand.
 * `<Title>` is the dataset's title in LibraData, with every space and every character a file name
   cannot hold turned into `_`. "Sangala Studio: Vector Editor" becomes `Sangala_Studio_Vector_Editor`.
 * `<Version>` is the release's tag without a leading `v`. Tag `v1.2` gives `1.2`.
@@ -55,7 +55,7 @@ Dataverse Packages/
 1. GitHub starts the project's short file, which starts Dataverse Bridge.
 2. Dataverse Bridge reads the DOI from `Dataverse Packages/dataverse.json`.
 3. It reads the dataset's title from LibraData.
-4. It zips `Installation Package` into `Fabrication_<Title>_<Version>.zip` and `Instruction` into
+4. It zips `Installation Package` into `Fabrication_<Title>_<Version>.zip` and `Instruction Package` into
    `Instruction_<Title>_<Version>.zip`, using the files exactly as they were when you published the
    release. Inside each zip, the files sit in one folder with the zip's name. A folder with no files
    gets no zip.
@@ -73,7 +73,7 @@ Dataverse Packages/
 1. **Create the dataset and make its first deposit by hand,** as "First deposit, by hand" below
    describes. Dataverse Bridge sends only later versions, and stops if the dataset has never been
    published. Write down the dataset's DOI.
-2. **Create the folders** `Installation Package`, `Instruction` and `Dataverse Packages`. Git does not
+2. **Create the folders** `Installation Package`, `Instruction Package` and `Dataverse Packages`. Git does not
    save an empty folder, so put an empty file named `.gitkeep` in any folder that has no files yet.
    Dataverse Bridge leaves hidden files (names that start with `.`) out of the zips.
 3. **Record the DOI.** Create `Dataverse Packages/dataverse.json` containing:
@@ -122,7 +122,7 @@ A dataset's first version goes into LibraData by hand. Dataverse Bridge sends ev
 
 1. In LibraData, create the dataset and fill in its description.
 2. Zip the contents of `Installation Package` as `Fabrication_<Title>_<Version>.zip`, and the contents
-   of `Instruction` as `Instruction_<Title>_<Version>.zip`, with `<Title>` and `<Version>` formed as
+   of `Instruction Package` as `Instruction_<Title>_<Version>.zip`, with `<Title>` and `<Version>` formed as
    "How a project repository is laid out" describes. Inside each zip, put the files in one folder with
    the zip's name. Each name must start with "Fabrication" or "Instruction", because Dataverse Bridge and
    the cadlibrary.org site find the files by those first letters. A file named otherwise stays in the
@@ -137,7 +137,7 @@ A dataset's first version goes into LibraData by hand. Dataverse Bridge sends ev
 ## Publishing a stable version (each time)
 
 1. Put the installers and their how-to text files in `Installation Package`, and the teaching material
-   in `Instruction`. Save these changes to the default branch.
+   in `Instruction Package`. Save these changes to the default branch.
 2. On the project's GitHub page, open **Releases** and choose **Draft a new release**.
 3. Create a tag for the version number, such as `v1.2`. Leave **Set as a pre-release** unticked.
 4. Choose **Publish release**.
@@ -176,7 +176,7 @@ cause, open the run and choose **Re-run all jobs**.
 | LibraData already holds an unpublished draft | In LibraData, publish or delete the draft, then re-run. |
 | The dataset holds 2 files whose names start with ... | In LibraData, delete the extra file, publish the dataset, then re-run. |
 | The LibraData dataset ... has never been published | Make the first deposit by hand, as "First deposit, by hand" describes, then re-run. |
-| ... are both empty in this release | Add files to `Installation Package` or `Instruction` and publish a new release. |
+| ... are both empty in this release | Add files to `Installation Package` or `Instruction Package` and publish a new release. |
 | ... GitHub refuses files larger than 100 MiB | Make the folder's contents smaller, then publish a new release. |
 | Warning: LibraData stored ... without unpacking the outer zip | The download holds a zip inside a zip. Ask the LibraData team whether zip unpacking is turned off. |
 | Could not save the zips | The default branch may be protected against workflows saving to it. Ask the repository's owner to allow it, then re-run. |
