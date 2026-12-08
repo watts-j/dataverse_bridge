@@ -104,7 +104,7 @@ Dataverse Packages/
    jobs:
      bridge:
        if: ${{ !github.event.release.prerelease }}
-       uses: watts-j/Dataverse-Bridge/.github/workflows/dataverse-bridge.yml@main
+       uses: watts-j/dataverse_bridge/.github/workflows/dataverse-bridge.yml@main
        secrets:
          LIBRADATA_TOKEN: ${{ secrets.LIBRADATA_TOKEN }}
    ```
