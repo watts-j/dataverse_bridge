@@ -24,6 +24,7 @@ project at its next release.
 | Release | A numbered snapshot of a repository that you publish on GitHub's Releases page. |
 | Tag | The release's number, such as `v1.2`. |
 | Pre-release | A release marked as not yet stable. Dataverse Bridge ignores pre-releases. |
+| Updater | A small program installed beside a project's program. It downloads newer versions of the program's files. |
 | Secret | A password stored in a repository's settings. Workflows can use it; nobody can read it back. |
 | LibraData | The University of Virginia's Dataverse, at <https://dataverse.lib.virginia.edu>. |
 | Dataset | One project's entry in LibraData: its description and its files. |
@@ -137,12 +138,50 @@ A dataset's first version goes into LibraData by hand. Dataverse Bridge sends ev
 ## Publishing a stable version (each time)
 
 1. Put the installers and their how-to text files in `Installation Package`, and the teaching material
-   in `Instruction Package`. Save these changes to the default branch.
+   in `Instruction Package`. Save these changes to the default branch. If the project's own build saves
+   files to the default branch after each change, wait until it has finished. The release's tag marks
+   the default branch's newest commit at the moment you publish, and updaters download from that commit.
 2. On the project's GitHub page, open **Releases** and choose **Draft a new release**.
-3. Create a tag for the version number, such as `v1.2`. Leave **Set as a pre-release** unticked.
+3. Create a tag for the version number, such as `v1.2`. Leave **Set as a pre-release** unticked. Tick
+   **Set as latest release**, so that updaters find this release.
 4. Choose **Publish release**.
 5. Open the **Actions** tab to follow the run. When it finishes, its summary lists each file sent, the
    LibraData version published, and each zip moved to `Archive`.
+
+## How installed programs update
+
+Every project's updater must take these steps each time it runs. No computer receives a change saved to the
+default branch until a release includes it.
+
+1. **Find the latest release's tag.** Send a request to
+   `https://github.com/<owner>/<repository>/releases/latest` and follow the address GitHub sends back.
+   That address ends in `/releases/tag/<tag>`, and the tag is the part after `/releases/tag/`. With curl:
+
+   ```
+   curl -Ls -o /dev/null -w "%{url_effective}" https://github.com/<owner>/<repository>/releases/latest
+   ```
+
+   On Windows, write `NUL` in place of `/dev/null`. If the final address does not contain
+   `/releases/tag/`, treat the step as failed (step 6).
+2. **Compare it with the installed tag.** Read the file `installed-release.txt` beside the program. If
+   it holds the same tag, download nothing and start the program. A new installation has no such file,
+   so its updater downloads the latest release once, at its first run.
+3. **Download the release's files.** Download each file the program needs from
+   `https://raw.githubusercontent.com/<owner>/<repository>/<tag>/<path>`. `<path>` is the file's place in
+   the repository, with each space written as `%20`. At this address GitHub returns the file as it stood
+   in the release's commit. Download the updater itself the same way, so that a release can change it.
+   Never download from the default branch, which can hold changes no release includes yet.
+4. **Check every download before changing anything.** If a download failed or arrived incomplete,
+   delete the downloads, leave the installed files as they are, and start the program. Each project's authors
+   decide how to recognize a complete file; a web page, for example, must end with `</html>`.
+5. **Replace the files, then record the tag.** Move the new files into place, then write the tag into
+   `installed-release.txt`. If an update stops halfway, the file still holds the old tag, and the updater
+   tries again at its next run.
+6. **Start the program even when the update fails.** If GitHub does not answer within a short limit,
+   such as 20 seconds, or any step fails, start the installed version and try again at the next run.
+
+**The project repository must be public.** Updaters download without signing in to GitHub. Without a
+sign-in, GitHub answers "not found" for a private repository's releases and files.
 
 ## Rules Dataverse Bridge follows
 
