@@ -197,7 +197,7 @@ sign-in, GitHub answers "not found" for a private repository's releases and file
 | It ignores pre-releases. | Only stable versions belong in LibraData. |
 | It saves its commit with GitHub's built-in key. | GitHub starts no other workflow because of that commit, so a project's own build does not run again. |
 | Before saving, it downloads the newest default branch and places its commit on top. | Another workflow may save to the branch while Dataverse Bridge runs. |
-| A second run of the same release changes only what is still missing. | It builds identical zips, sends nothing LibraData already holds, and makes no empty commit. |
+| A second run of the same release changes only what is still missing. | It builds identical zips, sends nothing LibraData already holds, makes no empty commit, and uploads nothing the release page already holds. |
 
 **Repository size.** Moving a zip to `Archive` does not delete it. Git keeps every version of every
 file, so each release makes the repository permanently larger by the size of its two zips.

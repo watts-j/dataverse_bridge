@@ -388,4 +388,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
           PACKAGES_DIR: ${{ steps.bridge.outputs.packages }}
-        run: gh release upload "$TAG" "$PACKAGES_DIR"/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          # A second upload of the same zip would replace the release page's file, giving it a new
+          # number and a download count of zero. GitHub records each release file's SHA-256 checksum,
+          # so upload a zip only when the page has no file of that name with the same checksum.
+          # A file GitHub recorded no checksum for is uploaded again.
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            --jq '.assets[] | "\(.digest // "none") \(.name)"')
+          for zip in "$PACKAGES_DIR"/*.zip; do
+            name=$(basename "$zip")
+            want="sha256:$(sha256sum "$zip" | cut -d' ' -f1)"
+            if printf '%s\n' "$assets" | grep -qxF "$want $name"; then
+              message="The release page already holds \`$name\` with identical contents; not uploaded again."
+            else
+              gh release upload "$TAG" "$zip" --clobber --repo "$GITHUB_REPOSITORY"
+              message="Attached \`$name\` to the release page."
+            fi
+            echo "$message"
+            echo "- $message" >> "$GITHUB_STEP_SUMMARY"
+          done
