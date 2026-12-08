@@ -70,8 +70,9 @@ Dataverse Packages/
 
 ## Setting up a new project repository (once)
 
-1. **Create the dataset in LibraData.** Dataverse Bridge fills an existing dataset; it does not create
-   one. Write down the dataset's DOI.
+1. **Create the dataset and make its first deposit by hand,** as "First deposit, by hand" below
+   describes. Dataverse Bridge sends only later versions, and stops if the dataset has never been
+   published. Write down the dataset's DOI.
 2. **Create the folders** `Installation Package`, `Instruction` and `Dataverse Packages`. Git does not
    save an empty folder, so put an empty file named `.gitkeep` in any folder that has no files yet.
    Dataverse Bridge leaves hidden files (names that start with `.`) out of the zips.
@@ -115,6 +116,24 @@ Dataverse Packages/
    is public. While this repository is private, only private repositories of the same owner can use it,
    and only after this repository's **Settings → Actions → General → Access** allows them.
 
+## First deposit, by hand
+
+A dataset's first version goes into LibraData by hand. Dataverse Bridge sends every later version.
+
+1. In LibraData, create the dataset and fill in its description.
+2. Zip the contents of `Installation Package` as `Fabrication_<Title>_<Version>.zip`, and the contents
+   of `Instruction` as `Instruction_<Title>_<Version>.zip`, with `<Title>` and `<Version>` formed as
+   "How a project repository is laid out" describes. Inside each zip, put the files in one folder with
+   the zip's name. Each name must start with "Fabrication" or "Instruction", because Dataverse Bridge and
+   the cadlibrary.org site find the files by those first letters. A file named otherwise stays in the
+   dataset, and the first release adds a second file beside it.
+3. Zip each zip a second time, so that the outer zip holds only the first zip. LibraData may unpack an
+   uploaded zip into loose files, and loose files do not carry the "Fabrication" or "Instruction" names.
+4. Upload the outer zips to the dataset. The dataset's file list must then show each zip by its full
+   name, such as `Fabrication_Sangala_Studio_1.0.zip`, and no loose files. If loose files appear,
+   delete them and repeat steps 3 and 4.
+5. Publish the dataset.
+
 ## Publishing a stable version (each time)
 
 1. Put the installers and their how-to text files in `Installation Package`, and the teaching material
@@ -134,7 +153,7 @@ Dataverse Packages/
 | It replaces the dataset's file whose name starts with "fabrication" or "instruction", in any capitals. | The cadlibrary.org site finds its two download links by those first letters. |
 | It stops if the dataset holds two files starting with the same word. | The site would show only one of them. |
 | It stops if LibraData already holds an unpublished draft of the dataset. | Publishing would also publish whatever someone left in that draft. |
-| It stops if a never-published dataset already holds a Fabrication or Instruction file. | LibraData can replace a file only in a dataset published at least once. |
+| It stops if the dataset has never been published. | A dataset's first deposit is made by hand. |
 | It stops if a zip is larger than 100 MiB (about 105 MB). | GitHub refuses files larger than that. |
 | It ignores pre-releases. | Only stable versions belong in LibraData. |
 | It saves its commit with GitHub's built-in key. | GitHub starts no other workflow because of that commit, so a project's own build does not run again. |
@@ -156,7 +175,7 @@ cause, open the run and choose **Re-run all jobs**.
 | LibraData answered 403 | The token's account may not edit this dataset. Ask the dataset's owner for edit rights, then re-run. |
 | LibraData already holds an unpublished draft | In LibraData, publish or delete the draft, then re-run. |
 | The dataset holds 2 files whose names start with ... | In LibraData, delete the extra file, publish the dataset, then re-run. |
-| The dataset has never been published and already holds ... | In LibraData, delete that file, then re-run. |
+| The LibraData dataset ... has never been published | Make the first deposit by hand, as "First deposit, by hand" describes, then re-run. |
 | ... are both empty in this release | Add files to `Installation Package` or `Instruction` and publish a new release. |
 | ... GitHub refuses files larger than 100 MiB | Make the folder's contents smaller, then publish a new release. |
 | Warning: LibraData stored ... without unpacking the outer zip | The download holds a zip inside a zip. Ask the LibraData team whether zip unpacking is turned off. |

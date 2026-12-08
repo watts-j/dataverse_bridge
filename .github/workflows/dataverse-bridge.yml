@@ -4,7 +4,8 @@
 # own (README.md shows that file). The steps:
 #
 #   1. read the dataset's DOI from "Dataverse Packages/dataverse.json" in the release
-#   2. read the dataset's title from LibraData
+#   2. read the dataset's title from LibraData; stop if the dataset was never published, because
+#      a dataset's first deposit is made by hand
 #   3. zip "Installation Package" as Fabrication_<Title>_<Version>.zip and "Instruction" as
 #      Instruction_<Title>_<Version>.zip, from the files as they were when the release was
 #      published; an empty folder is skipped
@@ -259,8 +260,11 @@ jobs:
           dataset = payload["data"]
           dataset_id = dataset["id"]
           latest = dataset["latestVersion"]
-          ever_published = bool(dataset.get("publicationDate"))
-          if ever_published and latest.get("versionState") == "DRAFT":
+          if not dataset.get("publicationDate"):
+              stop("The LibraData dataset %s has never been published. A dataset's first deposit is made "
+                   "by hand: follow \"First deposit, by hand\" in the Dataverse Bridge guide, publish the "
+                   "dataset, then re-run this workflow." % doi)
+          if latest.get("versionState") == "DRAFT":
               stop("LibraData already holds an unpublished draft of %s. Publishing now would also "
                    "publish whatever that draft contains. In LibraData, publish or delete the draft, "
                    "then re-run this workflow." % doi)
@@ -310,14 +314,10 @@ jobs:
                   continue
               wait_for_locks(dataset_id)
               description = "Sent by Dataverse Bridge from release %s." % TAG
-              if existing and ever_published:
+              if existing:
                   body, kind = multipart({"jsonData": json.dumps({"description": description, "forceReplace": True})}, outer)
                   _, result = api("POST", "/api/files/%s/replace" % existing["dataFile"]["id"], body, kind)
                   action = "Replaced `%s` with" % existing["label"]
-              elif existing:
-                  stop("The dataset has never been published and already holds `%s`. LibraData cannot "
-                       "replace a file in a dataset that was never published. Delete that file in "
-                       "LibraData, then re-run this workflow." % existing["label"])
               else:
                   body, kind = multipart({"jsonData": json.dumps({"description": description})}, outer)
                   _, result = api("POST", "/api/datasets/:persistentId/add" + by_doi, body, kind)
