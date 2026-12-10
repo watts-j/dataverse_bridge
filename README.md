@@ -106,7 +106,7 @@ Dataverse Packages/
    jobs:
      bridge:
        if: ${{ !github.event.release.prerelease }}
-       uses: watts-j/dataverse_bridge/.github/workflows/dataverse-bridge.yml@main
+       uses: maketolearn/dataverse_bridge/.github/workflows/dataverse-bridge.yml@main
        secrets:
          LIBRADATA_TOKEN: ${{ secrets.LIBRADATA_TOKEN }}
    ```
@@ -229,6 +229,3 @@ cause, open the run and choose **Re-run all jobs**.
 Every project uses the newest copy of `.github/workflows/dataverse-bridge.yml` on this repository's
 `main` branch. A change saved there applies to every project at its next release, so try a change on
 a test repository before saving it to `main`.
-
-This repository currently belongs to `watts-j` for testing. After it moves to the maketolearn
-organization, change `watts-j` to `maketolearn` in the `uses:` line of every project's short file.
